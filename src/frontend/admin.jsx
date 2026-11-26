@@ -11,11 +11,22 @@ import ForgeReconciler, {
   HelperMessage,
   Inline,
   Label,
+  LoadingButton,
   Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
   SectionMessage,
   Select,
   Stack,
   Strong,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Text,
   Textfield,
   User,
@@ -60,9 +71,38 @@ const PLACES = ['query', 'path', 'body'].map((p) => option(p));
 const KINDS = [option('pattern', 'Text matching a pattern'), option('jira', 'A Jira work item the caller can see'), option('fixed', 'A fixed value you set')];
 const card = xcss({ borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius', padding: 'space.200' });
 
+// A confirmation step for actions that cannot be undone or that break rules and agents until they are redone.
+function Confirm({ ask, onClose }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal onClose={onClose} width="small">
+      <ModalHeader>
+        <ModalTitle appearance={ask.appearance === 'danger' ? 'danger' : 'warning'}>{ask.title}</ModalTitle>
+      </ModalHeader>
+      <ModalBody>
+        <Text>{ask.body}</Text>
+      </ModalBody>
+      <ModalFooter>
+        <Button appearance="subtle" onClick={onClose}>Cancel</Button>
+        <LoadingButton
+          appearance={ask.appearance ?? 'warning'}
+          isLoading={busy}
+          onClick={async () => {
+            setBusy(true);
+            await ask.run();
+            onClose();
+          }}
+        >
+          {ask.label}
+        </LoadingButton>
+      </ModalFooter>
+    </Modal>
+  );
+}
+
 // approvalKeys: the egress groups that approve this connection's host ([] = not approved, null = unknown).
 // sharedWith: other connections on the same host, which an approval change also affects.
-function ConnectionCard({ c, approvalKeys, sharedWith, act }) {
+function ConnectionCard({ c, approvalKeys, checking, sharedWith, act, confirm }) {
   const [credential, setCredential] = useState('');
   const host = new URL(c.baseUrl).host;
   const approved = approvalKeys === null ? null : approvalKeys.length > 0;
@@ -78,7 +118,7 @@ function ConnectionCard({ c, approvalKeys, sharedWith, act }) {
           <Heading as="h4">{c.name}</Heading>
           <Lozenge appearance={c.hasCredential ? 'success' : 'removed'}>{c.hasCredential ? 'credential stored' : 'no credential'}</Lozenge>
           <Lozenge appearance={approved ? 'success' : approved === false ? 'moved' : 'default'}>
-            {approved ? 'destination approved' : approved === false ? 'destination not approved' : 'approval status unavailable'}
+            {approved ? 'destination approved' : approved === false ? 'destination not approved' : checking ? 'checking destination…' : 'approval status unavailable'}
           </Lozenge>
         </Inline>
         <Text>
@@ -99,21 +139,51 @@ function ConnectionCard({ c, approvalKeys, sharedWith, act }) {
           >
             {c.hasCredential ? 'Rotate' : 'Store credential'}
           </Button>
-          <Button appearance="warning" isDisabled={!c.hasCredential} onClick={act(() => invoke('revokeCredential', { connectionId: c.id }), `Credential for ${c.name} revoked. The next call is refused.`)}>
+          <Button
+            appearance="warning"
+            isDisabled={!c.hasCredential}
+            onClick={() =>
+              confirm({
+                title: `Revoke the credential for ${c.name}?`,
+                body: 'Every rule and agent call that uses this connection is refused until a new credential is stored. Keybroker cannot show the old one again.',
+                label: 'Revoke',
+                run: act(() => invoke('revokeCredential', { connectionId: c.id }), `Credential for ${c.name} revoked. The next call is refused.`),
+              })
+            }
+          >
             Revoke
           </Button>
           {approved ? (
-            <Button onClick={act(removeApproval, `${host} is no longer approved.${also}`)}>Remove approval</Button>
+            <Button
+              onClick={() =>
+                confirm({
+                  title: `Remove the approval for ${host}?`,
+                  body: `Calls to ${host} are refused until a site admin approves it again.${also}`,
+                  label: 'Remove approval',
+                  run: act(removeApproval, `${host} is no longer approved.${also}`),
+                })
+              }
+            >
+              Remove approval
+            </Button>
           ) : (
             <Button onClick={act(approve, `${host} approved.${also}`)}>Approve {host}</Button>
           )}
           <Button
             appearance="danger"
-            onClick={act(async () => {
-              await invoke('deleteConnection', { id: c.id });
-              // Keep the host approved while another connection still uses it.
-              if (!sharedWith.length) await removeApproval();
-            }, `Connection ${c.name} deleted with its credential.`)}
+            onClick={() =>
+              confirm({
+                title: `Delete ${c.name}?`,
+                body: 'The connection and its stored credential are deleted. This cannot be undone.',
+                label: 'Delete',
+                appearance: 'danger',
+                run: act(async () => {
+                  await invoke('deleteConnection', { id: c.id });
+                  // Keep the host approved while another connection still uses it.
+                  if (!sharedWith.length) await removeApproval();
+                }, `Connection ${c.name} deleted with its credential.`),
+              })
+            }
           >
             Delete
           </Button>
@@ -123,17 +193,33 @@ function ConnectionCard({ c, approvalKeys, sharedWith, act }) {
   );
 }
 
-function NewConnection({ act }) {
+function NewConnection({ onClose, onDone }) {
   const [f, setF] = useState({ scheme: 'bearer' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = () =>
     invoke('saveConnection', {
       connection: { id: f.id?.trim(), name: f.name, baseUrl: f.baseUrl?.trim(), auth: { scheme: f.scheme, headerName: f.headerName?.trim() } },
     });
+  const add = async () => {
+    setBusy(true);
+    try {
+      await save();
+      onDone('Connection added. Store its credential and approve its destination next.');
+    } catch (e) {
+      setError(reason(e));
+      setBusy(false);
+    }
+  };
   return (
-    <Box xcss={card}>
+    <Modal onClose={onClose} width="medium">
+      <ModalHeader>
+        <ModalTitle>Add a connection</ModalTitle>
+      </ModalHeader>
+      <ModalBody>
       <Stack space="space.100">
-        <Heading as="h4">Add a connection</Heading>
+        {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
         <Label labelFor="c-name">Name</Label>
         <Textfield id="c-name" onChange={set('name')} placeholder="GitHub" />
         <Label labelFor="c-id">ID</Label>
@@ -149,13 +235,13 @@ function NewConnection({ act }) {
             <Textfield id="c-header" onChange={set('headerName')} placeholder="X-Api-Key" />
           </>
         )}
-        <Inline>
-          <Button appearance="primary" onClick={act(save, 'Connection added. Store its credential and approve its destination next.', true)}>
-            Add connection
-          </Button>
-        </Inline>
       </Stack>
-    </Box>
+      </ModalBody>
+      <ModalFooter>
+        <Button appearance="subtle" onClick={onClose}>Cancel</Button>
+        <LoadingButton appearance="primary" isLoading={busy} onClick={add}>Add connection</LoadingButton>
+      </ModalFooter>
+    </Modal>
   );
 }
 
@@ -206,18 +292,24 @@ function TestPanel({ op, onClose, onRan }) {
   const fields = Object.entries(op.params).filter(([, p]) => p.fixed === undefined);
   const [values, setValues] = useState({});
   const [outcome, setOutcome] = useState(null);
+  const [busy, setBusy] = useState(false);
   const run = async () => {
+    setBusy(true); // one run at a time: a double click must not send a write twice
     try {
       setOutcome(await invoke('testOperation', { name: op.name, params: values }));
     } catch (e) {
       setOutcome({ refused: reason(e) });
     }
+    setBusy(false);
     onRan();
   };
   return (
-    <Box xcss={card}>
+    <Modal onClose={onClose} width="medium">
+      <ModalHeader>
+        <ModalTitle>Test {op.name}</ModalTitle>
+      </ModalHeader>
+      <ModalBody>
       <Stack space="space.100">
-        <Heading as="h4">Test {op.name}</Heading>
         <Text>Runs as you, with the same checks a rule or agent gets. {op.method === 'GET' ? '' : 'This is a write: the request is really sent.'}</Text>
         {fields.map(([name, p]) => (
           <Stack key={name}>
@@ -226,10 +318,6 @@ function TestPanel({ op, onClose, onRan }) {
           </Stack>
         ))}
         {!fields.length && <Text>This operation takes no parameters.</Text>}
-        <ButtonGroup>
-          <Button appearance="primary" onClick={run}>Run test</Button>
-          <Button onClick={onClose}>Close</Button>
-        </ButtonGroup>
         {outcome?.result && (
           <SectionMessage appearance="success" title="Returned (only the declared fields)">
             <Code>{JSON.stringify(outcome.result)}</Code>
@@ -241,11 +329,16 @@ function TestPanel({ op, onClose, onRan }) {
           </SectionMessage>
         )}
       </Stack>
-    </Box>
+      </ModalBody>
+      <ModalFooter>
+        <Button appearance="subtle" onClick={onClose}>Close</Button>
+        <LoadingButton appearance="primary" isLoading={busy} onClick={run}>Run test</LoadingButton>
+      </ModalFooter>
+    </Modal>
   );
 }
 
-function OperationForm({ initial, connections, act, onDone }) {
+function OperationForm({ initial, connections, onClose, onDone }) {
   const editing = Boolean(initial);
   const [f, setF] = useState(
     initial
@@ -254,11 +347,26 @@ function OperationForm({ initial, connections, act, onDone }) {
   );
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const conns = connections.map((c) => option(c.id, c.name));
-  const save = () => invoke('saveOperation', { operation: toOperation(f) });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await invoke('saveOperation', { operation: toOperation(f) });
+      onDone(`Operation ${f.name} saved.`);
+    } catch (e) {
+      setError(reason(e));
+      setBusy(false);
+    }
+  };
   return (
-    <Box xcss={card}>
+    <Modal onClose={onClose} width="large">
+      <ModalHeader>
+        <ModalTitle>{editing ? `Edit ${initial.name}` : 'Add an operation'}</ModalTitle>
+      </ModalHeader>
+      <ModalBody>
       <Stack space="space.100">
-        <Heading as="h4">{editing ? `Edit ${initial.name}` : 'Add an operation'}</Heading>
+        {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
         <Label labelFor="o-name">Name</Label>
         <Textfield id="o-name" defaultValue={f.name} isDisabled={editing} onChange={set('name')} placeholder="open-issues" />
         <HelperMessage>Rules and agents call the operation by this name.</HelperMessage>
@@ -293,14 +401,13 @@ function OperationForm({ initial, connections, act, onDone }) {
           onChange={(e) => setF({ ...f, approval: e.target.checked })}
         />
         <HelperMessage>Rovo and MCP calls are checked, then held until approved here; nothing is sent before that. Automation rules run directly.</HelperMessage>
-        <ButtonGroup>
-          <Button appearance="primary" onClick={act(async () => (await save(), onDone()), `Operation ${f.name} saved.`)}>
-            {editing ? 'Save changes' : 'Add operation'}
-          </Button>
-          {editing && <Button onClick={onDone}>Cancel</Button>}
-        </ButtonGroup>
       </Stack>
-    </Box>
+      </ModalBody>
+      <ModalFooter>
+        <Button appearance="subtle" onClick={onClose}>Cancel</Button>
+        <LoadingButton appearance="primary" isLoading={busy} onClick={save}>{editing ? 'Save changes' : 'Add operation'}</LoadingButton>
+      </ModalFooter>
+    </Modal>
   );
 }
 
@@ -311,6 +418,7 @@ function Approvals({ me, version }) {
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
   const [history, setHistory] = useState(false);
+  const [deciding, setDeciding] = useState(null);
   const load = () => invoke('requests').then(setReqs, (e) => setError(reason(e)));
   useEffect(() => {
     load();
@@ -320,6 +428,7 @@ function Approvals({ me, version }) {
     rejected: (r) => `Request ${r.id} rejected. Nothing was sent.`,
   };
   const decide = (id, approve) => async () => {
+    setDeciding(id);
     try {
       const r = await invoke('decideRequest', { id, approve });
       setNote({ ok: Boolean(OUTCOME[r.state]), text: (OUTCOME[r.state] ?? ((x) => `Request ${x.id} is ${x.state}${x.reason ? `: ${x.reason}` : ''}.`))(r) });
@@ -327,6 +436,7 @@ function Approvals({ me, version }) {
       setNote({ ok: false, text: reason(e) });
     }
     await load();
+    setDeciding(null);
   };
   const pending = (reqs ?? []).filter((r) => r.state === 'pending');
   const open = (r) => r.state === 'pending' || r.state === 'approved';
@@ -350,10 +460,10 @@ function Approvals({ me, version }) {
         content:
           r.state === 'pending' ? (
             <ButtonGroup>
-              <Button appearance="primary" isDisabled={r.caller === me} onClick={decide(r.id, true)}>
+              <LoadingButton appearance="primary" isDisabled={r.caller === me || Boolean(deciding)} isLoading={deciding === r.id} onClick={decide(r.id, true)}>
                 Approve
-              </Button>
-              <Button onClick={decide(r.id, false)}>Reject</Button>
+              </LoadingButton>
+              <Button isDisabled={Boolean(deciding)} onClick={decide(r.id, false)}>Reject</Button>
             </ButtonGroup>
           ) : r.state === 'approved' ? (
             <Text>Waiting for the requester to send it</Text>
@@ -391,10 +501,9 @@ const ACTIVITY_FILTERS = {
 };
 
 // Every call and refusal from every surface, newest first. Entries hold no credential and no response body.
-function Activity() {
+function Activity({ show, setShow }) {
   const [page, setPage] = useState({ entries: [], nextCursor: null });
   const [error, setError] = useState(null);
-  const [show, setShow] = useState('all');
   const load = async (cursor) => {
     try {
       const next = await invoke('activity', { cursor });
@@ -452,16 +561,23 @@ function Activity() {
 
 function Admin() {
   const [data, setData] = useState(null);
-  const [approved, setApproved] = useState(new Map());
+  const [approved, setApproved] = useState(null); // null while Atlassian's approval list is loading
   const [message, setMessage] = useState(null);
-  const [editing, setEditing] = useState(null);
+  const [editing, setEditing] = useState(null); // an operation, 'new', or null
   const [testing, setTesting] = useState(null);
-  const [activityKey, setActivityKey] = useState(0);
-  const [formKey, setFormKey] = useState(0);
+  const [adding, setAdding] = useState(false); // the add-connection dialog
+  const [ask, confirm] = useState(null); // a pending confirmation
+  const [tab, setTab] = useState(0);
+  const [show, setShow] = useState('all'); // activity filter, kept across tabs
+  const [version, setVersion] = useState(0); // bumps after every change, so the approvals reload
+  const [waiting, setWaiting] = useState(0);
+  const TABS = { connections: 0, operations: 1, approvals: 2, activity: 3 };
 
   const refresh = async () => {
     const state = await invoke('state');
     setData(state);
+    setVersion((v) => v + 1);
+    invoke('requests').then((r) => setWaiting(r.filter((x) => x.state === 'pending').length), () => {});
     try {
       const keys = [...new Set(state.connections.flatMap((c) => [legacyKey(c.id), hostKey(originOf(c))]))];
       // Multi-key lookups proved unreliable on the demo site (approved hosts came back missing while calls to them
@@ -496,20 +612,22 @@ function Admin() {
     refresh().catch((e) => setMessage({ ok: false, text: reason(e) }));
   }, []);
 
-  // Runs an admin action, reports the outcome and reloads. `reset` clears the add forms.
-  const act = (fn, done, reset) => async () => {
+  // Runs an admin action, reports the outcome and reloads. It reloads after a failure too: an action can fail
+  // halfway (saved, then Atlassian's approval prompt cancelled), and the page must show what was actually stored.
+  const act = (fn, done) => async () => {
     try {
       await fn();
       setMessage({ ok: true, text: done });
-      if (reset) setFormKey((k) => k + 1);
-      await refresh();
     } catch (e) {
       setMessage({ ok: false, text: reason(e) });
     }
+    await refresh().catch((e) => setMessage({ ok: false, text: reason(e) }));
   };
-  const finishEdit = () => {
-    setEditing(null);
-    setFormKey((k) => k + 1);
+  // A dialog finished: close it, report, reload.
+  const closeWith = (close) => async (text) => {
+    close();
+    setMessage({ ok: true, text });
+    await refresh().catch((e) => setMessage({ ok: false, text: reason(e) }));
   };
 
   if (!data) return message ? <SectionMessage appearance="error"><Text>{message.text}</Text></SectionMessage> : <Text>Loading…</Text>;
@@ -527,7 +645,18 @@ function Admin() {
           <ButtonGroup>
             <Button onClick={() => setTesting(o)}>Test</Button>
             <Button onClick={() => setEditing(o)}>Edit</Button>
-            <Button appearance="danger" onClick={act(() => invoke('deleteOperation', { name: o.name }), `Operation ${o.name} deleted.`)}>
+            <Button
+              appearance="danger"
+              onClick={() =>
+                confirm({
+                  title: `Delete ${o.name}?`,
+                  body: 'Rules and agents that call it by name are refused from then on, and its open approval requests are invalidated. This cannot be undone.',
+                  label: 'Delete',
+                  appearance: 'danger',
+                  run: act(() => invoke('deleteOperation', { name: o.name }), `Operation ${o.name} deleted.`),
+                })
+              }
+            >
               Delete
             </Button>
           </ButtonGroup>
@@ -539,8 +668,8 @@ function Admin() {
   return (
     <Stack space="space.300">
       <Text>
-        Store a credential once. Automation rules, Rovo agents and MCP clients call the operations below by name; Keybroker adds the credential, makes the
-        request and returns only the declared fields.
+        Store a credential once. Automation rules, Rovo agents and MCP clients call operations by name; Keybroker adds the credential, makes the request
+        and returns only the declared fields.
       </Text>
       {message && (
         <SectionMessage appearance={message.ok ? 'success' : 'error'}>
@@ -559,6 +688,7 @@ function Admin() {
               appearance="primary"
               onClick={act(async () => {
                 const { origin } = await invoke('sampleSetup');
+                setTab(TABS.operations);
                 // Atlassian approves a host once; asking again for an approved host fails.
                 if (!(approved instanceof Map && approved.has(origin))) await approveHost(origin);
               }, 'Sample added. Press Test on sample-echo and enter a work item key you can see, then one you cannot.')}
@@ -574,46 +704,82 @@ function Admin() {
           <Text>Atlassian did not return destination approvals ({approved.error}). Calls still use the real approvals; reload to try again.</Text>
         </SectionMessage>
       )}
-            <Inline space="space.150" alignBlock="center">
-        <Heading as="h2">Connections</Heading>
-        {!data.connections.some((c) => c.id === 'slack') && (
-          <Button
-            onClick={act(async () => {
-              const { origin } = await invoke('slackTemplate');
-              if (!(approved instanceof Map && approved.has(origin))) await approveHost(origin);
-            }, 'Slack added. Paste your incoming-webhook URL into the Slack card and store it, then Test slack-post.')}
-          >
-            Add Slack (incoming webhook)
-          </Button>
+
+      <Tabs id="keybroker-tabs" selected={tab} onChange={setTab}>
+        <TabList>
+          <Tab>{`Connections (${data.connections.length})`}</Tab>
+          <Tab>{`Operations (${data.operations.length})`}</Tab>
+          <Tab>{waiting ? `Approvals (${waiting} waiting)` : 'Approvals'}</Tab>
+          <Tab>Activity</Tab>
+        </TabList>
+
+        <TabPanel>
+          <Stack space="space.200">
+            <Inline space="space.100" alignBlock="center">
+              <Button appearance="primary" onClick={() => setAdding(true)}>Add a connection</Button>
+              {!data.connections.some((c) => c.id === 'slack') && (
+                <Button
+                  onClick={act(async () => {
+                    const { origin } = await invoke('slackTemplate');
+                    if (!(approved instanceof Map && approved.has(origin))) await approveHost(origin);
+                  }, 'Slack added. Paste your incoming-webhook URL into the Slack card and store it, then Test slack-post.')}
+                >
+                  Add Slack (incoming webhook)
+                </Button>
+              )}
+            </Inline>
+            {!data.connections.length && <Text>No connections yet. Add the sample above, the Slack template, or your own.</Text>}
+            {data.connections.map((c) => (
+              <ConnectionCard
+                key={c.id}
+                c={c}
+                approvalKeys={approved instanceof Map ? approved.get(originOf(c)) ?? [] : null}
+                checking={approved === null}
+                sharedWith={data.connections.filter((o) => o.id !== c.id && originOf(o) === originOf(c)).map((o) => o.name)}
+                act={act}
+                confirm={confirm}
+              />
+            ))}
+          </Stack>
+        </TabPanel>
+
+        <TabPanel>
+          <Stack space="space.200">
+            <Inline>
+              <Button appearance="primary" isDisabled={!data.connections.length} onClick={() => setEditing('new')}>Add an operation</Button>
+            </Inline>
+            {!data.connections.length && <Text>Add a connection before defining operations.</Text>}
+            <DynamicTable
+              head={{ cells: ['Operation', 'Request', 'Returns', 'Allowed', ''].map((content, i) => ({ key: String(i), content })) }}
+              rows={rows}
+              emptyView="No operations yet."
+            />
+          </Stack>
+        </TabPanel>
+
+        <TabPanel>
+          <Approvals me={data.me} version={version} />
+        </TabPanel>
+
+        <TabPanel>
+          <Activity show={show} setShow={setShow} />
+        </TabPanel>
+      </Tabs>
+
+      <ModalTransition>
+        {adding && <NewConnection onClose={() => setAdding(false)} onDone={closeWith(() => setAdding(false))} />}
+        {editing && (
+          <OperationForm
+            key={editing === 'new' ? 'new' : editing.name}
+            initial={editing === 'new' ? null : editing}
+            connections={data.connections}
+            onClose={() => setEditing(null)}
+            onDone={closeWith(() => setEditing(null))}
+          />
         )}
-      </Inline>
-      {data.connections.map((c) => (
-        <ConnectionCard
-          key={c.id}
-          c={c}
-          approvalKeys={approved instanceof Map ? approved.get(originOf(c)) ?? [] : null}
-          sharedWith={data.connections.filter((o) => o.id !== c.id && originOf(o) === originOf(c)).map((o) => o.name)}
-          act={act}
-        />
-      ))}
-      <NewConnection key={`c${formKey}`} act={act} />
-
-      <Heading as="h2">Operations</Heading>
-      <DynamicTable
-        head={{ cells: ['Operation', 'Request', 'Returns', 'Allowed', ''].map((content, i) => ({ key: String(i), content })) }}
-        rows={rows}
-        emptyView="No operations yet."
-      />
-      {testing && <TestPanel key={testing.name} op={testing} onClose={() => setTesting(null)} onRan={() => setActivityKey((k) => k + 1)} />}
-      {data.connections.length ? (
-        <OperationForm key={editing ? `e-${editing.name}-${formKey}` : `o${formKey}`} initial={editing} connections={data.connections} act={act} onDone={finishEdit} />
-      ) : (
-        <Text>Add a connection before defining operations.</Text>
-      )}
-
-      <Approvals me={data.me} version={formKey} />
-
-      <Activity key={activityKey} />
+        {testing && <TestPanel key={testing.name} op={testing} onClose={() => setTesting(null)} onRan={() => refresh().catch(() => {})} />}
+        {ask && <Confirm ask={ask} onClose={() => confirm(null)} />}
+      </ModalTransition>
     </Stack>
   );
 }
