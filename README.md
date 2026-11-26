@@ -107,7 +107,7 @@ This section is for automated or AI-assisted review. It states what the app does
 
 ```bash
 npm install
-npm test        # node --test: 30 tests, no network; storage and fetch are injected as fakes
+npm test        # node --test: 35 tests, no network; storage and fetch are injected as fakes
 ```
 
 **Read in this order (about 600 lines):**

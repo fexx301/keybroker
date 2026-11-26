@@ -4,7 +4,8 @@ import api, { route } from '@forge/api';
 import Resolver from '@forge/resolver';
 import { decide, view } from './core/approvals.js';
 import { call, Refused } from './core/broker.js';
-import { checkSecret, Invalid, validateConnection, validateOperation } from './core/operations.js';
+import { checkSecret, validateConnection, validateOperation } from './core/operations.js';
+import { adminOnly, hasAdminPermission } from './core/guard.js';
 import { deps } from './deps.js';
 import { store } from './store.js';
 
@@ -13,20 +14,10 @@ async function requireAdmin() {
     headers: { Accept: 'application/json' },
   });
   const body = res.ok ? await res.json() : null;
-  if (body?.permissions?.ADMINISTER?.havePermission !== true) throw new Error('Jira administrator permission is required');
+  if (!hasAdminPermission(body)) throw new Error('Jira administrator permission is required');
 }
 
-function admin(fn) {
-  return async (req) => {
-    await requireAdmin();
-    try {
-      return await fn(req.payload ?? {}, req.context);
-    } catch (e) {
-      if (e instanceof Invalid) throw new Error(e.message);
-      throw e;
-    }
-  };
-}
+const admin = (fn) => adminOnly(fn, requireAdmin);
 
 function log(event, fields) {
   console.log(JSON.stringify({ event, ...fields }));
