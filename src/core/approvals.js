@@ -57,9 +57,10 @@ export function findOpen(reqs, { caller, op, params, now }) {
   return { approved: open.find((r) => r.state === 'approved') ?? null, pending: open.find((r) => r.state === 'pending') ?? null };
 }
 
+const tool = (req) => (req.kind === 'read' ? 'keybroker-call' : 'keybroker-send');
 const NEXT = {
-  pending: 'waiting for a Jira admin other than the caller to approve it',
-  approved: 'approved: call keybroker-send again with the same operation and parameters to send it',
+  pending: () => 'waiting for a Jira admin other than the caller to approve it',
+  approved: (req) => `approved: call ${tool(req)} again with the same operation and parameters to send it`,
 };
 
 // What the requester (via keybroker-list) and the admin page see. Given the current operations, an open request whose
@@ -76,7 +77,7 @@ export function view(req, now, ops) {
     decidedBy: req.decidedBy ?? null,
     result: req.result ?? null,
     reason: req.reason ?? null,
-    next: NEXT[isExpired(req, now) ? 'expired' : req.state] ?? null,
+    next: NEXT[isExpired(req, now) ? 'expired' : req.state]?.(req) ?? null,
   };
   const stale = ops && (v.state === 'pending' || v.state === 'approved') && JSON.stringify(ops.find((o) => o.name === req.operation)) !== req.opSnapshot;
   return stale ? { ...v, state: 'invalidated', reason: 'the operation changed or was deleted', next: null } : v;

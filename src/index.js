@@ -44,7 +44,7 @@ async function forAgent(payload, context, kind) {
         pending: {
           request: result.pending,
           expiresAt: result.expiresAt,
-          note: `Nothing was sent${result.existing ? '; this request was already waiting' : ''}. A Jira admin other than you must approve it in Jira settings > Apps > Keybroker. Once keybroker-list shows it approved, call keybroker-send again with the same operation and parameters: that call sends it.`,
+          note: `Nothing was sent${result.existing ? '; this request was already waiting' : ''}. A Jira admin other than you must approve it in Jira Settings > Marketplace apps > Keybroker. Once keybroker-list shows it approved, call ${kind === 'read' ? 'keybroker-call' : 'keybroker-send'} again with the same operation and parameters: that call sends it.`,
         },
       };
     }

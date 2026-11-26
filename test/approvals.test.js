@@ -103,6 +103,21 @@ test('review finding 4: an operation edited after approval is not released; the 
   assert.equal(w.seen.fetches.length, 0);
 });
 
+test('a revoked credential at release refuses without using up the approval', async () => {
+  const w = world();
+  let secret = null;
+  const d = w.deps(REQUESTER);
+  const send = (params) => call({ operation: 'notify', params, caller: REQUESTER, surface: 'agent', kind: 'write' }, { ...d, getSecret: async () => secret });
+  await send({ text: 'later' });
+  await w.approve('r1');
+  await assert.rejects(send({ text: 'later' }), /no credential stored/);
+  assert.equal(w.requests[0].state, 'approved'); // still releasable
+  assert.equal(w.seen.fetches.length, 0);
+  secret = 'https://hooks.example.com/services/synthetic0hook0token0xyz'; // the admin stores it again
+  assert.deepEqual(await send({ text: 'later' }), { status: '200' });
+  assert.equal(w.requests[0].state, 'sent');
+});
+
 test('no response after the release claim: marked unknown and never retried', async () => {
   const w = world({ fetchThrows: true });
   await w.send({ text: 'maybe' });
@@ -127,6 +142,7 @@ test('decisions: no self-approval, no approving a changed operation, an expired 
   assert.equal(view(req, now + TTL_MS + 1).state, 'expired');
   assert.equal(view({ ...req, state: 'approved' }, now + TTL_MS + 1).state, 'expired'); // approved but unsent also expires
   assert.match(view({ ...req, state: 'approved' }, now).next, /call keybroker-send again/);
+  assert.match(view({ ...req, kind: 'read', state: 'approved' }, now).next, /call keybroker-call again/); // a held read is released by the read tool
   // Given the current operations, an open request for a changed or deleted operation shows as invalidated.
   assert.equal(view({ ...req, state: 'approved' }, now, [op]).state, 'approved');
   assert.equal(view({ ...req, state: 'approved' }, now, [{ ...op, path: '/other' }]).state, 'invalidated');

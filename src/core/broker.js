@@ -12,6 +12,7 @@ export class Refused extends Error {}
 export async function call({ operation, params, caller, surface, kind }, deps) {
   const entry = { at: deps.now(), operation: String(operation ?? '').slice(0, 48), caller: caller ?? null, surface };
   let release = null; // an approved request this call is sending
+  let toRelease = null; // an approved request this call will release once its local checks pass
   let noResponse = false; // the request may have reached the destination without a response
   const refuse = async (reason, extra = {}, outcome = 'refused') => {
     await deps.record({ ...entry, outcome, reason, ...extra });
@@ -58,11 +59,10 @@ export async function call({ operation, params, caller, surface, kind }, deps) {
       await deps.record({ ...entry, outcome: 'pending', reason: `waiting for approval (request ${req.id})`, request: req.id });
       return { pending: req.id, expiresAt: req.expiresAt };
     }
-    // The caller's own call releases the approved request (same operation version, same parameters). Claimed once.
-    if (!(await deps.claim(`release:${open.approved.id}`))) return refuse(`request ${open.approved.id} is already being sent or was sent`);
-    release = open.approved;
-    Object.assign(entry, { request: release.id, approvedBy: release.decidedBy });
+    toRelease = open.approved;
   }
+  // Local checks come before the release claim, so a revoked credential or a bad stored URL refuses the call without
+  // using up the approval; an admin can fix the connection and the requester can still release it.
   const secret = await deps.getSecret(conn.id);
   if (!secret) return refuse('no credential stored for this connection (revoked or never set)');
   if (conn.auth.scheme === 'url') {
@@ -72,6 +72,13 @@ export async function call({ operation, params, caller, surface, kind }, deps) {
       if (e instanceof Invalid) return refuse('the stored secret URL no longer fits this connection; an admin must store it again');
       throw e;
     }
+  }
+  if (toRelease) {
+    // The caller's own call releases the approved request (same operation version, same parameters). Claimed once,
+    // immediately before the request is made.
+    if (!(await deps.claim(`release:${toRelease.id}`))) return refuse(`request ${toRelease.id} is already being sent or was sent`);
+    release = toRelease;
+    Object.assign(entry, { request: release.id, approvedBy: release.decidedBy });
   }
 
   let res;
