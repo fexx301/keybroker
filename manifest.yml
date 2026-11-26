@@ -9,6 +9,8 @@ modules:
       config:
         resource: automation-config
         render: native
+      resolver:
+        function: ruleConfigResolver
       inputs:
         operation:
           title: Operation
@@ -128,6 +130,8 @@ modules:
       handler: index.listForAgent
     - key: adminResolver
       handler: index.adminResolver
+    - key: ruleConfigResolver
+      handler: index.ruleConfigResolver
 resources:
   - key: brand
     path: assets

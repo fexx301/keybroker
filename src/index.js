@@ -1,9 +1,23 @@
+import Resolver from '@forge/resolver';
 import { view } from './core/approvals.js';
 import { call, Refused } from './core/broker.js';
+import { ruleParams } from './core/form.js';
 import { deps } from './deps.js';
 import { store } from './store.js';
 
 export { adminResolver } from './admin.js';
+
+// Backs the Automation step's config screen: the operations the person editing the rule may call, with parameter hints.
+// Names, descriptions and parameter rules only; no credentials, hosts or other people's access lists.
+const configResolver = new Resolver();
+configResolver.define('myOperations', async (req) => {
+  const me = req.context?.accountId;
+  const ops = await store.listOperations();
+  return ops
+    .filter((o) => me && o.allowed.includes(me))
+    .map((o) => ({ name: o.name, description: o.description, method: o.method, approval: Boolean(o.approval), ...ruleParams(o) }));
+});
+export const ruleConfigResolver = configResolver.getDefinitions();
 
 
 // Rules and agents pass parameters as JSON text, since action inputs are scalar.

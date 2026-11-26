@@ -83,3 +83,16 @@ export function expiresIn(expiresAt, now = Date.now()) {
   const minutes = Math.ceil(ms / 60000);
   return minutes >= 60 ? `expires in ${Math.floor(minutes / 60)}h` : `expires in ${minutes}m`;
 }
+
+// For the Automation step: the parameters a rule may supply (admin-fixed ones are hidden) and a starting JSON template.
+// A Jira work item parameter starts as {{issue.key}}; other values start empty for the rule author to fill in.
+export function ruleParams(op) {
+  const supplied = Object.entries(op.params ?? {}).filter(([, p]) => p.fixed === undefined);
+  const hints = supplied.map(([name, p]) => ({
+    name,
+    accepts: p.pattern === JIRA_ISSUE ? 'a Jira work item the rule owner can see' : `text matching ${p.pattern}`,
+    required: p.required !== false,
+  }));
+  const template = supplied.length ? JSON.stringify(Object.fromEntries(supplied.map(([name, p]) => [name, p.pattern === JIRA_ISSUE ? '{{issue.key}}' : '']))) : '';
+  return { hints, template };
+}
