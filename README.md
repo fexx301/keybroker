@@ -130,7 +130,7 @@ npm test        # node --test: 30 tests, no network; storage and fetch are injec
 - That a pending approval tracks connection changes. A request is bound to the operation's definition; rotating a credential or a secret webhook URL does not invalidate it.
 - Exactly-once delivery to an outside API. Keybroker sends an approved request at most once; if the destination does not answer, the request is marked `unknown` and is not retried.
 - Group-based allow-lists, OAuth flows to third parties, free-form request bodies or streaming. These are out of scope for this version.
-- Results beyond one site. The live tests ran on one Atlassian demo site. Rovo availability differs between sites; steps 1–7 of the judge path do not need it.
+- Results beyond one site. The live tests ran on one Atlassian demo site. Rovo availability differs between sites; steps 1–6 of the judge path do not need it.
 
 **Build history:** every step is a separate commit with a descriptive message, starting Nov 14, 2026, inside the submission period (`git log --reverse`).
 
@@ -148,4 +148,4 @@ Runtime: Node.js 24 on Forge. Keep `"type": "module"` out of `package.json`: it 
 
 ## Review
 
-An independent review on 2026-11-15 found six issues (path normalisation, approval identity, approval races, operation version binding, Basic-auth echo, approval UI outcome). All six were fixed in commits `6d2b720` and `754f13f`, with regression tests in `test/confinement.test.js` and `test/approvals.test.js`.
+An independent review on 2026-11-15 found six issues (path normalisation, approval identity, approval races, operation version binding, Basic-auth echo, approval UI outcome). All six were fixed in commits `7832201` and `5419b81`, with regression tests in `test/confinement.test.js` and `test/approvals.test.js`.

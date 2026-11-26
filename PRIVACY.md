@@ -10,7 +10,7 @@ All of this is kept in Forge storage for the site where the app is installed:
 
 - **Credentials** that an admin stores for a connection (an API token or a secret webhook URL). They are kept in Forge's encrypted secret storage, are never shown again after they are saved, and are never returned to Automation rules, Rovo agents or MCP clients.
 - **Connections and operations** that an admin defines: destination hosts, paths, parameter rules, returned fields and who may call each operation.
-- **An activity log** of calls: time, operation name, the caller's Atlassian account ID, where the call came from (Automation, Rovo, MCP or an admin test), the outcome, the HTTP status and, for an approved request, the approver's Atlassian account ID.
+- **An activity log** of calls: time, operation name, the caller's Atlassian account ID, where the call came from (an Automation rule, an agent through Rovo or MCP, or an admin test), the outcome, the HTTP status and, for an approved request, the approver's Atlassian account ID.
 - **Approval requests** for operations that need a second person: the operation, the parameter values the caller supplied (for example the text of a Slack message), the caller's and the approver's Atlassian account IDs, and times.
 
 Atlassian account IDs are kept until the records are deleted. Credentials, connections and operations can be deleted from the admin page at any time.
