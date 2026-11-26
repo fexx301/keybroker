@@ -414,7 +414,7 @@ function Activity() {
       { key: 'op', content: e.operation || '(none)' },
       { key: 'surface', content: e.surface },
       { key: 'caller', content: e.caller ? <User accountId={e.caller} /> : 'nobody signed in' },
-      { key: 'outcome', content: <Lozenge appearance={e.outcome === 'allowed' ? 'success' : 'removed'}>{e.outcome}</Lozenge> },
+      { key: 'outcome', content: <Lozenge appearance={{ allowed: 'success', pending: 'moved' }[e.outcome] ?? 'removed'}>{e.outcome}</Lozenge> },
       {
         key: 'detail',
         content: e.approvedBy ? (
