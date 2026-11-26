@@ -126,7 +126,7 @@ resolver.define('slackTemplate', admin(async (_, context) => {
       connectionId: conn.id,
       method: 'POST',
       path: '/',
-      params: { text: { in: 'body', pattern: '[\\s\\S]{1,3000}', required: true } },
+      params: { text: { in: 'body', pattern: '[\\s\\S]{1,1000}', required: true } },
       returns: [],
       allowed: [context.accountId],
     }),
