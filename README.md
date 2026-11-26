@@ -37,6 +37,27 @@ Rotating or revoking happens in one place. No rule changes.
 
 The caller proposes; Keybroker's code decides.
 
+## How a call works
+
+```mermaid
+flowchart LR
+  R[Automation rule] --> K
+  A[Rovo agent] --> K
+  M[MCP client] --> K
+  K{Keybroker} -->|caller allowed?<br/>values match?<br/>work item visible to the caller in Jira?| C{Agent write needing approval?}
+  C -->|yes| P[Held: a second Jira admin approves,<br/>then the requester's own call sends it]
+  C -->|no| S[Keybroker adds the stored credential<br/>and makes the request]
+  P --> S
+  S --> D[(Approved destination)]
+  S -->|declared fields only| R & A & M
+  K -.->|refused, with the reason| L[Activity log]
+  S -.-> L
+```
+
+| Connections | Test: Jira decides | Activity |
+|---|---|---|
+| ![Connections tab: a stored, write-only credential and an approved destination](assets/screens/connections.png) | ![Testing sample-echo with KDT-1, a work item the caller cannot see: refused](assets/screens/test-refused.png) | ![Activity tab: every call and refusal, filterable](assets/screens/activity.png) |
+
 ## Surfaces
 
 | Surface | Module | What the caller gets |
