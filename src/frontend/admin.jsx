@@ -440,7 +440,8 @@ function Approvals({ me, version }) {
   };
   const pending = (reqs ?? []).filter((r) => r.state === 'pending');
   const open = (r) => r.state === 'pending' || r.state === 'approved';
-  const rows = (reqs ?? []).filter((r) => history || open(r)).slice(0, 15).map((r) => ({
+  const shown = (reqs ?? []).filter((r) => history || open(r));
+  const rows = shown.slice(0, 15).map((r) => ({
     key: r.id,
     cells: [
       { key: 'op', content: <Text><Strong>{r.operation}</Strong> · {r.id}</Text> },
@@ -488,6 +489,7 @@ function Approvals({ me, version }) {
         rows={rows}
         emptyView={history ? 'No requests.' : 'Nothing is waiting for approval.'}
       />
+      {shown.length > 15 && <Text>{`Showing the newest 15 of ${shown.length} requests.`}</Text>}
     </Stack>
   );
 }
